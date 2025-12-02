@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Maidha 💕 Vaathu — We Quiz</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;600;800&family=Pacifico&display=swap" rel="stylesheet">
+<style>
+:root{--bg1:#fff7fb;--accent:#ff6fa3;--muted:#7a5b6a;--card:#fff;}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,Arial;background: linear-gradient(180deg,var(--bg1),#fff);display:flex;align-items:center;justify-content:center;padding:20px;color:#45293a}
+.app{width:100%;max-width:980px;background:rgba(255,255,255,0.96);border-radius:14px;padding:18px;box-shadow:0 12px 36px rgba(120,60,100,0.08);position:relative;overflow:hidden}
+.top{display:flex;align-items:center;gap:12px}
+.logo{font-family:'Pacifico',cursive;color:var(--accent);font-size:24px}
+.subtitle{font-size:13px;color:var(--muted)}
+.main{display:grid;grid-template-columns:1fr 320px;gap:18px;margin-top:16px}
+.deck{position:relative;height:360px;padding:12px}
+.card{position:absolute;left:12px;right:12px;top:12px;padding:18px;border-radius:12px;background:var(--card);box-shadow:0 8px 30px rgba(120,60,100,0.06);border:1px solid rgba(255,111,150,0.06);transition:transform .45s cubic-bezier(.2,.9,.25,1),opacity .35s;display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
+.card.hidden{opacity:0;pointer-events:none}
+.card .q{font-weight:800;font-size:18px;margin-bottom:10px}
+.card.enter{transform:translateY(8px) scale(.99);opacity:1}
+.card.active{transform:translateY(-6px) scale(1.02);z-index:50}
+.card.leave{transform:translateY(120%);opacity:0}
+.panel{background:linear-gradient(180deg,#fff,#fff);padding:14px;border-radius:12px;border:1px dashed rgba(255,111,150,0.06)}
+.scoreboard{display:flex;gap:10px;margin-bottom:12px}
+.score{background:linear-gradient(180deg,#fff,#fff);padding:10px;border-radius:12px;min-width:120px;text-align:center}
+.score .pts{font-size:20px;color:var(--accent);font-weight:800}
+.input-row{display:flex;gap:8px;margin-top:10px}
+input.answer{flex:1;padding:10px 12px;border-radius:10px;border:1px solid rgba(0,0,0,0.06);font-size:15px}
+.message{margin-top:10px;padding:10px;border-radius:10px;font-weight:700}
+.message.correct{background:linear-gradient(90deg,#e8fff2,#d8ffe6);color:#0b6b3a}
+.message.wrong{background:linear-gradient(90deg,#fff0f0,#ffecec);color:#7a1a1a}
+.small{font-size:13px;color:#8a6078}
+.linkbox{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.roomlink{font-size:12px;padding:8px;border-radius:8px;background:#fff;border:1px solid rgba(0,0,0,0.06);word-break:break-all}
+@media(max-width:900px){.main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div>
+      <div class="logo">Maidha & Vaathu</div>
+      <div class="subtitle">Are we thinking alike? 💕</div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div>
+      <h3 style="margin:0 0 8px 0">Question Cards</h3>
+      <div class="deck" id="deck"></div>
+      <div class="small" style="margin-top:8px">Both type your answer, if matches → We win! 💖</div>
+    </div>
+
+    <div class="panel">
+      <div class="scoreboard">
+        <div class="score"><div class="pts" id="weScore">0</div></div>
+      </div>
+
+      <div id="statusText" class="small">Connecting...</div>
+
+      <div class="input-row">
+        <input class="answer" id="answerInput" placeholder="Type your answer..." />
+        <button class="btn" id="checkBtn">Check</button>
+      </div>
+      <div id="feedback"></div>
+      <div class="linkbox" id="linkbox" style="display:none">
+        <div class="roomlink" id="roomLink">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.3.2/dist/peerjs.min.js"></script>
+<script>
+const questions=[
+  {q:"What is our favorite spot?", a:["beach","cafe","park"]},
+  {q:"What food does he like?", a:["pizza","burger","pasta"]},
+  {q:"What food does she like?", a:["ice cream","cake","salad"]},
+  {q:"What movie do we both love?", a:["romcom","action","comedy"]},
+  {q:"What activity do we enjoy together?", a:["dance","walk","cook"]}
+];
+
+const deckEl=document.getElementById('deck');
+const answerInput=document.getElementById('answerInput');
+const checkBtn=document.getElementById('checkBtn');
+const feedback=document.getElementById('feedback');
+const weScoreEl=document.getElementById('weScore');
+const statusText=document.getElementById('statusText');
+const linkbox=document.getElementById('linkbox');
+const roomLinkEl=document.getElementById('roomLink');
+
+let currentIndex=0;
+let weScore=0;
+let peer=null;
+let conn=null;
+let localAnswer="";
+let remoteAnswer="";
+
+function renderDeck(){
+  deckEl.innerHTML="";
+  for(let i=questions.length-1;i>=0;i--){
+    const item=questions[i];
+    const card=document.createElement('div');
+    card.className='card';
+    card.dataset.idx=i;
+    card.innerHTML=`<div class="q">${item.q}</div>`;
+    const depth=questions.length-1-i;
+    card.style.transform=`translateY(${depth*8}px) scale(${1-depth*0.01})`;
+    if(i!==currentIndex) card.classList.add('hidden');
+    deckEl.appendChild(card);
+  }
+  showActiveCard();
+}
+
+function showActiveCard(){
+  const cards=deckEl.querySelectorAll('.card');
+  cards.forEach(c=>{
+    c.classList.remove('active','enter','leave');
+    if(parseInt(c.dataset.idx)===currentIndex){
+      c.classList.remove('hidden');
+      requestAnimationFrame(()=>c.classList.add('enter','active'));
+    } else c.classList.add('hidden');
+  });
+  feedback.innerHTML="";
+  answerInput.value="";
+  localAnswer="";
+  remoteAnswer="";
+}
+
+function nextCard(){
+  currentIndex=(currentIndex+1)%questions.length;
+  showActiveCard();
+}
+
+function normalize(s){return s?s.toString().trim().toLowerCase().replace(/[\W_]+/g,' '):'';}
+
+function checkAnswers(){
+  localAnswer=normalize(answerInput.value);
+  if(!localAnswer || !conn || !conn.open) return;
+  conn.send({type:'answer', answer:localAnswer});
+  if(remoteAnswer!=="") evaluateAnswers();
+}
+
+function evaluateAnswers(){
+  const match=(localAnswer===remoteAnswer);
+  if(match){ weScore++; weScoreEl.textContent=weScore; feedback.innerHTML='<div class="message correct">We win! 💖</div>'; }
+  else{ feedback.innerHTML='<div class="message wrong">We lose 😢</div>'; }
+  setTimeout(nextCard,1000);
+}
+
+function setupConnection(){
+  statusText.textContent="Connected!";
+  answerInput.disabled=false;
+  linkbox.style.display='none';
+  conn.on('data', msg=>{
+    if(msg.type==='answer'){
+      remoteAnswer=normalize(msg.answer);
+      if(localAnswer!=="") evaluateAnswers();
+    }
+  });
+  conn.on('close',()=>{statusText.textContent="Disconnected"; answerInput.disabled=true;});
+}
+
+function initPeer(){
+  const params=new URLSearchParams(location.search);
+  const room=params.get('room');
+  if(room){
+    // Join
+    peer=new Peer(undefined,{
+      host:'0.peerjs.com',
+      port:443,
+      secure:true
+    });
+    peer.on('open',id=>{
+      conn=peer.connect(room);
+      conn.on('open', setupConnection);
+    });
+  } else {
+    // Create
+    peer=new Peer(undefined,{
+      host:'0.peerjs.com',
+      port:443,
+      secure:true
+    });
+    peer.on('open',id=>{
+      const link=`${location.origin}${location.pathname}?room=${id}`;
+      roomLinkEl.textContent=link;
+      linkbox.style.display='flex';
+      alert("Share this link with your friend:\n"+link);
+      peer.on('connection',c=>{ conn=c; setupConnection(); });
+    });
+  }
+  peer.on('error', err=>{ alert('Peer error: '+err); console.error(err); });
+}
+
+checkBtn.addEventListener('click', checkAnswers);
+answerInput.addEventListener('keydown', e=>{ if(e.key==='Enter') checkBtn.click(); });
+
+renderDeck();
+initPeer();
+</script>
+</body>
+</html>
